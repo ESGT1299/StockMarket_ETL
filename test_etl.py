@@ -40,6 +40,16 @@ class QualityTests(unittest.TestCase):
     def test_duplicate_identical(self):
         data=pd.concat([sample(),sample()])
         self.assertEqual(len(normalize_stock_data(data, 'AAPL')),2)
+    def test_volume_float_overflow_rejected(self):
+        data=sample(); data['Volume']=float(2**63)
+        with self.assertRaises(ValueError): normalize_stock_data(data, 'AAPL')
+    def test_volume_int64_max_preserved(self):
+        data=sample(); data['Volume']=2**63-1
+        result=normalize_stock_data(data, 'AAPL')
+        self.assertEqual(int(result.volume.iloc[0]),2**63-1)
+    def test_boolean_volume_rejected(self):
+        data=sample(); data['Volume']=True
+        with self.assertRaises(ValueError): normalize_stock_data(data, 'AAPL')
     def test_duplicate_conflict(self):
         data=sample(); other=sample(); other.loc[0,'Close']=101
         with self.assertRaises(ValueError): normalize_stock_data(pd.concat([data,other]), 'AAPL')
