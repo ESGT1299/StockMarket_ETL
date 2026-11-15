@@ -72,7 +72,11 @@ def normalize_stock_data(frame, ticker):
     if ((data['high_price'] < data[['open_price','low_price','close_price']].max(axis=1)) |
         (data['low_price'] > data[['open_price','high_price','close_price']].min(axis=1))).any():
         raise ValueError('Inconsistent OHLC range.')
-    if ((data['volume'] < 0) | (data['volume'] % 1 != 0) | (data['volume'] > 2**63-1)).any():
+    # Compare as Python integers: float64 rounds INT64_MAX up to 2**63,
+    # so vectorized comparisons can allow overflow before astype('int64').
+    if not data['volume'].map(lambda value: not isinstance(value, bool)
+                             and value == int(value)
+                             and 0 <= int(value) <= 2**63 - 1).all():
         raise ValueError('Volume must be a nonnegative signed 64-bit integer.')
     data['volume'] = data['volume'].astype('int64')
     data = data.drop_duplicates()
