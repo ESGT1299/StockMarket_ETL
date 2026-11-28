@@ -58,6 +58,15 @@ class QualityTests(unittest.TestCase):
         with self.assertRaises(ValueError): normalize_stock_data(data, 'AAPL')
     def test_empty_rejected(self):
         with self.assertRaises(ValueError): normalize_stock_data(pd.DataFrame(), 'AAPL')
+    def test_nat_string_rejected(self):
+        data=sample(); data.loc[0,'Date']='NaT'
+        with self.assertRaises(ValueError): normalize_stock_data(data,'AAPL')
+    def test_nonstring_ticker_rejected(self):
+        for ticker in (None,123):
+            with self.assertRaises(ValueError): normalize_stock_data(sample(),ticker)
+    def test_duplicate_columns_rejected(self):
+        data=sample(); data.columns=['Date','Open','High','Low','Close','Close']
+        with self.assertRaises(ValueError): normalize_stock_data(data,'AAPL')
     def test_no_implicit_credentials(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(ValueError): create_db_engine()
@@ -83,6 +92,11 @@ class StorageTests(unittest.TestCase):
     def test_invalid_data_does_not_write(self):
         data=normalize_stock_data(sample(),'AAPL'); data.loc[1,'volume']=-1
         with self.assertRaises(ValueError): insert_stock_data(self.engine,data)
+        with self.engine.connect() as c: self.assertEqual(c.scalar(select(func.count()).select_from(prices)),0)
+    def test_case_alias_conflict_does_not_write(self):
+        first=normalize_stock_data(sample(),'AAPL')
+        other=first.copy(); other['symbol']='aapl'; other.loc[0,'close_price']=101
+        with self.assertRaises(ValueError): insert_stock_data(self.engine,pd.concat([first,other]))
         with self.engine.connect() as c: self.assertEqual(c.scalar(select(func.count()).select_from(prices)),0)
     def test_postgres_upsert_compiles(self):
         from sqlalchemy.dialects.postgresql import insert, dialect

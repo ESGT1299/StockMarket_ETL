@@ -37,12 +37,16 @@ def create_db_engine(url=None):
 
 def normalize_stock_data(frame, ticker):
     """Accept flat or yfinance MultiIndex OHLCV; fail closed on invalid rows."""
-    ticker = str(ticker).strip().upper()
+    if not isinstance(ticker, str):
+        raise ValueError('Ticker must be a string.')
+    ticker = ticker.strip().upper()
     if not ticker or len(ticker) > 32:
         raise ValueError('Invalid ticker.')
     if frame is None or frame.empty:
         raise ValueError('The source returned no price observations.')
     data = frame.copy()
+    if data.columns.has_duplicates:
+        raise ValueError('Duplicate source column labels.')
     if isinstance(data.columns, pd.MultiIndex):
         if data.columns.nlevels != 2:
             raise ValueError('Unsupported source column structure.')
@@ -63,6 +67,8 @@ def normalize_stock_data(frame, ticker):
         raise ValueError('Missing trading date.')
     # Keep the source trading date; do not shift exchange dates through UTC.
     data['date'] = [pd.Timestamp(value).date() for value in data['date']]
+    if data['date'].isna().any():
+        raise ValueError('Invalid trading date.')
     for column in COLUMNS[2:]:
         data[column] = pd.to_numeric(data[column], errors='raise')
         if not data[column].map(lambda x: pd.notna(x) and math.isfinite(float(x))).all():
@@ -105,6 +111,9 @@ def insert_stock_data(engine, stock_data):
         raise ValueError('Every observation needs a symbol.')
     normalized = pd.concat([normalize_stock_data(group, symbol)
                             for symbol, group in stock_data.groupby('symbol')], ignore_index=True)
+    normalized = normalized.drop_duplicates()
+    if normalized.duplicated(['symbol', 'date']).any():
+        raise ValueError('Conflicting prices after ticker normalization.')
     records = normalized.to_dict('records')
     if engine.dialect.name == 'postgresql':
         from sqlalchemy.dialects.postgresql import insert
